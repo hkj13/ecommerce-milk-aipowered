@@ -46,8 +46,7 @@ export function Footer() {
 
         <div className="mt-20 flex flex-col gap-4 border-t border-white/10 pt-6 text-[0.8rem] text-milk/50 md:flex-row md:items-center md:justify-between">
           <p>
-            © {new Date().getFullYear()} {site.legalName}. A final-year project prototype: sample data, demo payments, AI
-            features simulated in code.
+            © {new Date().getFullYear()} {site.legalName}. All rights reserved.
           </p>
           <p>Photographs: Unsplash (see CREDITS.md). Illustrations drawn in code.</p>
         </div>

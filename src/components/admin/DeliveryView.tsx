@@ -191,17 +191,17 @@ function RouteMap({ stops, booked, compare }: { stops: Stop[]; booked: Stop[]; c
 
 function History({ userId }: { userId: string }) {
   const db = useDB()!;
-  const days = Array.from({ length: 7 }, (_, i) => ymd(addDays(new Date(), -i - 1)));
+  const days = Array.from({ length: 8 }, (_, i) => ymd(addDays(new Date(), -i)));
   return (
     <>
-      <TopBar title="Delivery history" sub="The last seven days" />
+      <TopBar title="Delivery history" sub="Today and the last seven days" />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {days.map((d) => {
           const list = db.orders.filter((o) => o.staffId === userId && o.deliveryDate === d);
           const ok = list.filter((o) => o.status === "delivered");
           const firstLast = ok.map((o) => o.deliveredAt!).sort();
           return (
-            <Panel key={d} title={fmtDay(d)} action={<span className="text-sm text-ink-3">{ok.length}/{list.length} delivered</span>}>
+            <Panel key={d} title={d === today() ? `Today, ${fmtDay(d)}` : fmtDay(d)} action={<span className="text-sm text-ink-3">{ok.length}/{list.length} delivered</span>}>
               <p className="text-sm text-ink-2">{firstLast.length ? `First drop ${fmtTime(firstLast[0])}, last ${fmtTime(firstLast[firstLast.length - 1])}` : "No deliveries"}</p>
               <ul className="mt-3 space-y-1 text-sm">
                 {list.slice(0, 6).map((o) => (

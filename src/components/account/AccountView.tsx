@@ -15,6 +15,7 @@ import { eta } from "@/lib/ai-plus";
 import {
   addToCart,
   deliversOn,
+  markNoticeRead,
   logout,
   markNoticesRead,
   nextDeliveries,
@@ -43,6 +44,19 @@ const FREQ: Record<Subscription["frequency"], string> = {
   weekly: "Chosen days",
   monthly: "Monthly",
 };
+/** Where an update leads when it's opened. */
+function noticeHref(n: { title: string; body: string; kind: string }, orders: { id: string; deliveryDate: string }[]) {
+  const id = `${n.title} ${n.body}`.match(/KS-\d+/)?.[0];
+  if (id) return `/account/order?id=${id}`;
+  if (n.kind === "delivery") {
+    const live = orders.find((o) => o.deliveryDate === ymd(new Date()));
+    return live ? `/account/order?id=${live.id}` : "/account?tab=orders";
+  }
+  if (n.kind === "subscription") return "/account?tab=subscriptions";
+  if (n.kind === "offer") return "/shop/strawberry-yogurt";
+  return "/shop";
+}
+
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const within = (iso: string, days: number) => Date.now() - new Date(iso).getTime() < days * 86400000;
 
@@ -171,7 +185,18 @@ export function AccountView() {
                             {s.qty} × {p?.variants.find((v) => v.id === s.variant)?.label} · subscription
                           </span>
                         </span>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => (skipTomorrow(s.id), toast("Skipped tomorrow", p?.name, "info"))}>
+                        <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              addToCart(s.slug, s.variant, s.qty);
+              toast("Added to cart as a one-time order", `${s.qty} × ${p?.name}`);
+              router.push("/checkout");
+            }}
+          >
+            Order once now
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => (skipTomorrow(s.id), toast("Skipped tomorrow", p?.name, "info"))}>
                           Skip
                         </button>
                       </li>
@@ -287,7 +312,12 @@ export function AccountView() {
               </div>
               <ul className="mt-5 space-y-3">
                 {notices.map((n) => (
-                  <li key={n.id} className={cls("card flex gap-4 p-5", !n.read && "border-butter bg-butter/[0.06]")}>
+                  <li key={n.id}>
+                   <Link
+                    href={noticeHref(n, orders)}
+                    onClick={() => markNoticeRead(n.id)}
+                    className={cls("card flex gap-4 p-5 transition-colors hover:border-pasture", !n.read && "border-butter bg-butter/[0.06]")}
+                   >
                     <span className={cls("grid h-10 w-10 flex-none place-items-center rounded-full", n.kind === "delivery" ? "bg-pasture text-milk" : "bg-cream text-ink")}>
                       {n.kind === "delivery" ? <TruckIcon size={18} /> : n.kind === "subscription" ? <CalendarIcon size={18} /> : <BellIcon size={18} />}
                     </span>
@@ -296,6 +326,8 @@ export function AccountView() {
                       <p className="text-sm text-ink-2">{n.body}</p>
                       <p className="mt-1 text-xs text-ink-3">{fmtDateTime(n.at)}</p>
                     </div>
+                    <span className="ml-auto self-center text-sm font-semibold text-pasture">Open →</span>
+                   </Link>
                   </li>
                 ))}
               </ul>
@@ -326,6 +358,7 @@ function OrderProgress({ status }: { status: string }) {
 }
 
 function SubCard({ s }: { s: Subscription }) {
+  const router = useRouter();
   const all = useCatalogue();
   const p = all.find((x) => x.slug === s.slug);
   const v = p?.variants.find((x) => x.id === s.variant);
@@ -435,7 +468,16 @@ function ReminderCard({ userId }: { userId: string }) {
 function EstimateCard({ userId, wide = false }: { userId: string; wide?: boolean }) {
   const db = useDB();
   const est = db ? milkEstimate(db.orders, userId) : null;
-  if (!est) return null;
+  if (!est || !db) return null;
+  const SIZE: Record<string, number> = { "500ml": 0.5, "1l": 1 };
+  const sub = db.subscriptions.find((s) => s.userId === userId && s.status !== "cancelled" && SIZE[s.variant]);
+  const now = sub ? SIZE[sub.variant] * sub.qty : 0;
+  const apply = () => {
+    if (!sub) return;
+    const whole = Number.isInteger(est.suggestion);
+    updateSubscription(sub.id, whole ? { variant: "1l", qty: est.suggestion } : { variant: "500ml", qty: Math.round(est.suggestion / 0.5) });
+    toast("Subscription updated", `${est.suggestion} L per delivery from the next delivery`);
+  };
   return (
     <section className={cls("card p-6", wide && "md:flex md:items-center md:justify-between md:gap-8")} aria-labelledby="est">
       <div>
@@ -444,12 +486,22 @@ function EstimateCard({ userId, wide = false }: { userId: string; wide?: boolean
           About {est.suggestion} L per delivery suits you
         </h2>
         <p className="mt-2 text-sm text-ink-2">
-          From your last 30 days: {est.litres.toFixed(1)} L of milk over {est.days} delivery days ({est.perDelivery.toFixed(2)} L each). Production: a regression model on your order history.
+          Why: so your milk subscription matches what your family actually drinks, with no spare bottles going sour and no running short.
+          In the last 30 days you took {est.litres.toFixed(1)} L over {est.days} delivery days, about {est.perDelivery.toFixed(2)} L each time.
+          {sub && ` Your subscription brings ${now} L now.`}
         </p>
       </div>
-      <Link href={`/subscribe?litres=${est.suggestion}`} className={cls("btn btn-ghost btn-sm", wide ? "mt-4 md:mt-0" : "mt-5")}>
-        Use this estimate
-      </Link>
+      {sub && now !== est.suggestion ? (
+        <button type="button" onClick={apply} className={cls("btn btn-primary btn-sm", wide ? "mt-4 md:mt-0" : "mt-5")}>
+          Set my subscription to {est.suggestion} L
+        </button>
+      ) : sub ? (
+        <p className={cls("text-sm font-semibold text-ok", wide ? "mt-4 md:mt-0" : "mt-5")}>Your subscription already matches ✓</p>
+      ) : (
+        <Link href={`/subscribe?litres=${est.suggestion}`} className={cls("btn btn-primary btn-sm", wide ? "mt-4 md:mt-0" : "mt-5")}>
+          Start a {est.suggestion} L subscription
+        </Link>
+      )}
     </section>
   );
 }

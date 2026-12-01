@@ -11,7 +11,7 @@ import { forecastDemand, procurementPlan } from "@/lib/ai";
 import { writeDescription } from "@/lib/ai-plus";
 import { SparkIcon } from "@/components/ui/icons";
 import { addProduct, removeProduct, updateProduct } from "@/lib/actions";
-import { addDays, cls, fmtDate, money } from "@/lib/format";
+import { addDays, cls, fmtDate, money, ymd } from "@/lib/format";
 import { liveCatalogue, useDB } from "@/lib/store";
 
 const weekAgo = () => Date.now() - 7 * 86400000;
@@ -262,7 +262,7 @@ export function AdminInventory() {
 
   return (
     <>
-      <TopBar title="Inventory" sub="Stock levels, batch expiry and AI reorder suggestions">
+      <TopBar title="Inventory" sub="Edit stock and best-before dates directly in the table; AI suggests what to reorder">
         <AiBadge>Reorder suggestions · demo</AiBadge>
       </TopBar>
       <div className="grid gap-4 xl:grid-cols-3">
@@ -283,9 +283,40 @@ export function AdminInventory() {
                 {rows.map(({ p, perDay, flags, suggest }) => (
                   <tr key={p.slug} className="border-t border-rule">
                     <td className="px-2 py-2.5 font-semibold">{p.name}</td>
-                    <td className={cls("px-2 py-2.5 text-right font-semibold tabular-nums", p.stock <= 15 && "text-clay")}>{p.stock}</td>
+                    <td className="px-2 py-2.5 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        key={p.stock}
+                        defaultValue={p.stock}
+                        aria-label={`${p.name} stock`}
+                        onBlur={(e) => {
+                          const n = Math.max(0, Math.round(+e.target.value));
+                          if (n !== p.stock) {
+                            updateProduct(p.slug, { stock: n });
+                            toast("Stock updated", `${p.name}: ${n}`);
+                          }
+                        }}
+                        className={cls("field w-20 py-1 text-right font-semibold tabular-nums", p.stock <= 15 && "border-dawn text-clay")}
+                      />
+                    </td>
                     <td className="px-2 py-2.5 text-right tabular-nums text-ink-2">{perDay.toFixed(1)}</td>
-                    <td className="px-2 py-2.5 text-ink-2">{fmtDate(addDays(new Date(), p.expiresInDays).toISOString())}</td>
+                    <td className="px-2 py-2.5">
+                      <input
+                        type="date"
+                        key={p.expiresInDays}
+                        defaultValue={ymd(addDays(new Date(), p.expiresInDays))}
+                        min={ymd(new Date())}
+                        aria-label={`${p.name} best before`}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const days = Math.round((new Date(e.target.value + "T00:00").getTime() - new Date(ymd(new Date()) + "T00:00").getTime()) / 86400000);
+                          updateProduct(p.slug, { expiresInDays: Math.max(0, days) });
+                          toast("Best-before date updated", `${p.name}: ${fmtDate(e.target.value)}`);
+                        }}
+                        className="field w-36 py-1 text-sm"
+                      />
+                    </td>
                     <td className="px-2 py-2.5">
                       <div className="flex flex-wrap gap-1">
                         {flags.map((f) => (

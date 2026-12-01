@@ -347,7 +347,7 @@ export function reply(message: string, db: DB | null, user: User | null): { answ
   const product = findProduct(m, cat);
   if (product && QUESTION.test(m)) {
     const a = productAnswer(product, message);
-    if (a.topic !== "unknown" && a.topic !== "price") {
+    if (!["unknown", "price", "summary", "from description"].includes(a.topic)) {
       return {
         match: { intent: `product_${a.topic.replace(/\s/g, "_")}`, confidence: 0.88, scores: [] },
         answer: { text: `${product.name}: ${a.text}`, products: [product.slug] },

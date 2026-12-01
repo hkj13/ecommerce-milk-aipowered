@@ -7,6 +7,29 @@ import { addDays, demoHash, today, tomorrow, uid, ymd } from "@/lib/format";
 import { flagPayment } from "@/lib/ai";
 import type { Address, Frequency, Order, PaymentMethod, Role, Subscription, User } from "@/lib/types";
 
+/* ------------------------------------------------------------ helpers */
+
+const ZONES: Record<string, string> = {
+  Adyar: "south", "Besant Nagar": "south", Thiruvanmiyur: "south", Velachery: "south", Perungudi: "south",
+  Palavakkam: "south", Neelankarai: "south", Sholinganallur: "south",
+  Mylapore: "central", Alwarpet: "central", Royapettah: "central", "T. Nagar": "central", Kotturpuram: "central",
+  Saidapet: "central", Guindy: "central",
+  Nungambakkam: "north", "Anna Nagar": "north", Kilpauk: "north",
+};
+
+/** The delivery partner who covers an area (falls back to the least busy one). */
+export function staffForArea(users: User[], area: string) {
+  const staff = users.filter((u) => u.role === "staff");
+  return staff.find((s) => s.zone === ZONES[area]) ?? staff[0];
+}
+
+export function markNoticeRead(id: string) {
+  mutate((x) => {
+    const n = x.notices.find((y) => y.id === id);
+    if (n) n.read = true;
+  });
+}
+
 /* ---------------------------------------------------------------- auth */
 
 export type LoginResult =
@@ -163,7 +186,7 @@ export function placeOrder(input: {
   const fee = subtotal >= site.freeDeliveryAbove ? 0 : site.deliveryFee;
   const history = d.orders.filter((o) => o.userId === input.userId);
   const flag = flagPayment({ total: subtotal + fee, method: input.method, history });
-  const staff = d.users.find((u) => u.role === "staff");
+  const staff = staffForArea(d.users, input.address.area);
   const now = new Date().toISOString();
   const order: Order = {
     id: `KS-${Math.max(4100, ...d.orders.map((o) => Number(o.id.slice(3)) || 0)) + 1}`,

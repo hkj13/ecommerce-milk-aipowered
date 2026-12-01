@@ -22,7 +22,7 @@ import type {
  * route and tomorrow's orders, and looks the same after "Reset demo data".
  */
 
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export const DEMO_ACCOUNTS = {
   customer: { email: "priya@example.com", password: "demo123", label: "Customer" },
@@ -207,7 +207,7 @@ export function createSeed(): DB {
       const quiet = QUIET.has(local) && offset > -16;
       if (quiet) continue;
       // Make sure the demo route has stops today in each zone.
-      const force = offset === 0 && (isPriya || r() < 0.38);
+      const force = offset === 0 && (isPriya || zone === "north" || r() < 0.38);
       if (!force && r() > rate) continue;
       const day = addDays(now, offset);
       const lines = makeLines(basket);

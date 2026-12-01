@@ -113,7 +113,7 @@ function readAmount(raw: string): { value: number; unit: "l" | "kg" | "count" } 
 /** Split an amount into the product's sizes, largest first. */
 function fit(p: P, amount: { value: number; unit: "l" | "kg" | "count" } | null): { variant: string; qty: number }[] {
   const sized = p.variants.map((v) => ({ v, s: sizeOf(v.id) })).filter((x) => x.s.kind !== "count");
-  if (!amount || amount.unit === "count" || sized.length === 0 || sized[0].s.kind !== amount.unit) {
+  if (!amount || amount.unit === "count" || sized.length === 0) {
     // "two paneer", "a ghee": that many of the everyday size (1 litre for milk, otherwise the smallest)
     const def = (p.category === "milk" ? p.variants.find((v) => v.id === "1l") : undefined) ?? p.variants[0];
     const qty = Math.max(1, Math.round(amount?.value ?? 1));
@@ -139,6 +139,33 @@ function fit(p: P, amount: { value: number; unit: "l" | "kg" | "count" } | null)
   return out.length ? out : [{ variant: sizes[sizes.length - 1].v.id, qty: 1 }];
 }
 
+/** Words to match loosely, so "eghee", "panner" or "milkk" still land on a product. */
+const FUZZY: [string, string][] = [
+  ["ghee", "a2-bilona-ghee"], ["nei", "a2-bilona-ghee"], ["paneer", "malai-paneer"], ["panner", "malai-paneer"],
+  ["curd", "clay-pot-curd"], ["thayir", "clay-pot-curd"], ["dahi", "clay-pot-curd"], ["butter", "cultured-butter"],
+  ["vennai", "cultured-butter"], ["buttermilk", "neer-mor"], ["lassi", "mango-lassi"], ["cream", "fresh-malai"],
+  ["cheese", "farmhouse-cheese"], ["yogurt", "strawberry-yogurt"], ["buffalo", "buffalo-milk"], ["toned", "farm-toned-milk"],
+  ["milkshake", "cocoa-milkshake"], ["icecream", "malai-ice-cream"], ["milk", "a2-desi-cow-milk"], ["paal", "a2-desi-cow-milk"],
+];
+
+function lev(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+function fuzzyProduct(seg: string): string | undefined {
+  for (const w of seg.split(/\s+/).filter((x) => x.length >= 3)) {
+    for (const [k, slug] of FUZZY) {
+      if (w.includes(k) && k.length >= 4) return slug;
+      if (lev(w, k) <= (k.length >= 6 ? 2 : 1)) return slug;
+    }
+  }
+  return undefined;
+}
+
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 export function parseOrder(text: string, catalogue: P[]): ParsedOrder {
@@ -159,7 +186,7 @@ export function parseOrder(text: string, catalogue: P[]): ParsedOrder {
   const slot: "morning" | "evening" = /\bevening|night|after ?noon\b/.test(t) ? "evening" : "morning";
 
   const cleaned = t
-    .replace(/\b(please|pls|kindly|i want|i need|i would like|id like|can you|could you|send|deliver|get me|order|add|buy|me|for|tomorrow|today|morning|evening|night|of|some|in|the|at|on|by|next|this|my|our|to|us|bottles? of|packets? of)\b/g, " ")
+    .replace(/\b(please|pls|kindly|i want|i need|i would like|id like|can you|could you|send|deliver|get me|order|add|buy|me|for|tomorrow|today|morning|evening|night|of|some|in|the|at|on|by|next|this|my|our|to|us|bottles? of|packets? of|enakku|enaku|venum|vendum|kudunga|kudu|kodunga|give|giv|chahiye|mujhe|mujhko|bhejo)\b/g, " ")
     .replace(new RegExp(`\\b(${WEEKDAYS.join("|")})\\b`, "g"), " ");
   const segments = cleaned
     .split(/,|&|\+|\band\b|\bplus\b|\balso\b|\bwith\b|\bmattrum\b|\baur\b/)
@@ -169,7 +196,9 @@ export function parseOrder(text: string, catalogue: P[]): ParsedOrder {
   const lines: ParsedLine[] = [];
   const unknown: string[] = [];
   for (const seg of segments) {
-    const hit = PRODUCT_WORDS.find(([re]) => re.test(seg));
+    const exact = PRODUCT_WORDS.find(([re]) => re.test(seg));
+    const fz = exact ? undefined : fuzzyProduct(seg);
+    const hit: [RegExp, string] | undefined = exact ?? (fz ? [/./, fz] : undefined);
     if (!hit) {
       if (/[a-z]{3,}/.test(seg) && !/^(every ?day|daily|alternate days?|weekly|every week)$/.test(seg)) unknown.push(seg);
       continue;
@@ -240,6 +269,10 @@ export function productAnswer(p: P, question: string): { text: string; topic: st
   const q = question.toLowerCase();
   const n = (label: string) => p.nutrition.find((x) => x.label.toLowerCase().includes(label))?.value;
   const best = fmtDay(ymd(addDays(new Date(), 1 + Math.min(p.expiresInDays, 400))));
+  if (has(q, "who make", "who made", "who prepare"))
+    return { topic: "source", text: `Our own dairy team makes it at ${p.source}. Every batch is tested before it's packed.` };
+  if (has(q, "costly", "expensive", "cheap", "worth", "value"))
+    return { topic: "price", text: `${p.variants.map((v) => `${v.label}: ${money(v.price)}`).join(" · ")}. ${p.subscribable ? "Subscriptions have no delivery fee." : "Free delivery on orders above ₹299."}` };
   if (has(q, "kid", "child", "baby", "toddler", "infant"))
     return {
       topic: "kids",
@@ -279,7 +312,7 @@ export function productAnswer(p: P, question: string): { text: string; topic: st
     return { topic: "nutrition", text: `${p.nutritionBasis[0].toUpperCase()}${p.nutritionBasis.slice(1)}: ${p.nutrition.map((x) => `${x.label.toLowerCase()} ${x.value}`).join(", ")}.` };
   if (has(q, "sugar", "sweet"))
     return { topic: "sugar", text: n("added sugar") ? `${n("added sugar")} added sugar ${p.nutritionBasis}.` : "No added sugar. Any sweetness is the milk's own." };
-  if (has(q, "make", "recipe", "cook", "use it", "dish", "with it"))
+  if (has(q, "make", "recipe", "cook", "use", "dish", "with it", "serve", "eat", "drink"))
     return { topic: "recipes", text: `Ideas: ${(RECIPES[p.category] ?? RECIPES.treats).join(", ")}.` };
   if (has(q, "bilona", "how is", "made", "process"))
     return { topic: "how it's made", text: p.description };
@@ -295,7 +328,19 @@ export function productAnswer(p: P, question: string): { text: string; topic: st
     return { topic: "packaging", text: "Returnable glass or clay. Rinse it and leave it out with your next delivery; there's no deposit." };
   if (has(q, "stock", "available", "when", "deliver", "arrive"))
     return { topic: "delivery", text: p.stock > 0 ? `In stock. Order by 10 PM and it arrives tomorrow between 5:30 and 7:30 AM.` : "Out of stock today. The next batch is made tomorrow morning." };
-  return { topic: "unknown", text: "I don't have that detail in demo mode. Try one of the suggested questions, or ask the main assistant and a person will follow up." };
+  if (has(q, "good", "benefit", "healthy", "health", "why", "special", "different", "better", "quality", "taste", "about", "what is", "tell"))
+    return { topic: "about", text: `${p.short} ${p.description.split(". ").slice(0, 2).join(". ")}.` };
+  // Fallback: the description sentences that share the most words with the question.
+  const words = q.split(/[^a-z]+/).filter((w) => w.length > 3);
+  const match = p.description
+    .split(/(?<=\.)\s+/)
+    .map((s) => ({ s, n: words.filter((w) => s.toLowerCase().includes(w)).length }))
+    .sort((a, b) => b.n - a.n)[0];
+  if (match && match.n > 0) return { topic: "from description", text: match.s };
+  return {
+    topic: "summary",
+    text: `Here's what I know about ${p.name}: ${p.short} Sizes: ${p.variants.map((v) => `${v.label} ${money(v.price)}`).join(", ")}. Keeps ${p.shelfLife.toLowerCase()}. For anything else, the main assistant can pass your question to our team.`,
+  };
 }
 
 /* ------------------------------------------------------------------ */

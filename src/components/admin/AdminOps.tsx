@@ -19,7 +19,7 @@ const STATUSES: OrderStatus[] = ["placed", "packed", "out_for_delivery", "delive
 
 export function AdminOrders() {
   const db = useDB()!;
-  const [day, setDay] = useState<"today" | "tomorrow" | "all">("today");
+  const [day, setDay] = useState<"today" | "tomorrow" | "all">("all");
   const [status, setStatus] = useState<OrderStatus | "all">("all");
   const [q, setQ] = useState("");
   const staff = db.users.filter((u) => u.role === "staff");
