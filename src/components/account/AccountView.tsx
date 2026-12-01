@@ -392,6 +392,17 @@ function SubCard({ s }: { s: Subscription }) {
       <div className="flex flex-col gap-3 md:items-end">
         <Stepper size="sm" value={s.qty} min={1} max={10} onChange={(q) => (updateSubscription(s.id, { qty: q }), toast("Quantity updated", `${q} × ${v?.label} from the next delivery`))} />
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              addToCart(s.slug, s.variant, s.qty);
+              toast("Added to cart as a one-time order", `${s.qty} × ${p?.name}`);
+              router.push("/checkout");
+            }}
+          >
+            Order once now
+          </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => (skipTomorrow(s.id), toast(s.skips.includes(t) ? "Tomorrow restored" : "Skipped tomorrow", p?.name, "info"))}>
             {s.skips.includes(t) ? "Undo skip" : "Skip tomorrow"}
           </button>
